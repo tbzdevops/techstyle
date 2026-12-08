@@ -1,0 +1,108 @@
+name: "2 Infrastruktur: Kubernetes-Cluster"
+
+# Terraform erstellt 1 Master und 2 Worker. cloud-init installiert MicroK8s,
+# bildet den Cluster, aktiviert Argo CD und wendet argocd/root-app.yaml an.
+# Idempotent: Läuft der Cluster schon, meldet terraform apply "No changes".
+
+on:
+  workflow_call:
+    inputs:
+      action:
+        description: "apply oder destroy"
+        type: string
+        default: apply
+      bucket:
+        description: S3-Bucket für den Terraform State
+        type: string
+        required: true
+    outputs:
+      master_ip:
+        description: Öffentliche IP des Masters
+        value: ${{ jobs.terraform.outputs.master_ip }}
+
+permissions:
+  contents: read
+
+jobs:
+  terraform:
+    name: Terraform ${{ inputs.action }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+      AWS_DEFAULT_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+      TF_VAR_aws_region: ${{ vars.AWS_REGION || 'us-east-1' }}
+      TF_VAR_ssh_public_key: ${{ vars.SSH_PUBLIC_KEY }}
+      TF_IN_AUTOMATION: "true"
+    defaults:
+      run:
+        working-directory: infrastruktur-k8s
+    outputs:
+      master_ip: ${{ steps.out.outputs.master_ip }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+          terraform_wrapper: false
+
+      - name: Terraform Init (S3-Backend, Locking über DynamoDB)
+        run: |
+          terraform init -input=false \
+            -backend-config=backend.conf \
+            -backend-config="bucket=${{ inputs.bucket }}" \
+            -backend-config="region=$AWS_REGION"
+
+      - name: Terraform Format und Validate
+        run: |
+          terraform fmt -check -recursive
+          terraform validate
+
+      - name: Terraform Destroy
+        if: inputs.action == 'destroy'
+        run: terraform destroy -auto-approve -input=false -lock-timeout=5m
+
+      - name: Terraform Apply
+        if: inputs.action != 'destroy'
+        run: terraform apply -auto-approve -input=false -lock-timeout=5m
+
+      - name: Outputs lesen
+        id: out
+        if: inputs.action != 'destroy'
+        run: echo "master_ip=$(terraform output -raw master_public_ip)" >> "$GITHUB_OUTPUT"
+
+      - name: Warten, bis cloud-init den Ingress bereitgestellt hat
+        if: inputs.action != 'destroy'
+        env:
+          IP: ${{ steps.out.outputs.master_ip }}
+        run: |
+          # Antwortet Port 80 überhaupt (auch mit 404), läuft MicroK8s mit Ingress.
+          # Bei einem bestehenden Cluster ist das sofort der Fall.
+          for i in $(seq 1 50); do
+            CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "http://$IP/" || true)
+            if [ "$CODE" != "000" ]; then
+              echo "Ingress antwortet (HTTP $CODE)."
+              exit 0
+            fi
+            echo "Cluster startet noch (Versuch $i/50), warte 30 s"
+            sleep 30
+          done
+          echo "::error::Ingress nach 25 Minuten nicht erreichbar. Auf dem Master prüfen: sudo tail -n 100 /var/log/techstyle-bootstrap.log"
+          exit 1
+
+      - name: Zusammenfassung
+        if: inputs.action != 'destroy'
+        run: |
+          {
+            echo "### Kubernetes-Cluster"
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Master | $(terraform output -raw master_public_ip) |"
+            echo "| Worker | $(terraform output -json worker_public_ips | jq -r 'join(", ")') |"
+            echo "| Kubernetes API | $(terraform output -raw kubernetes_api_endpoint) |"
+            echo "| Argo CD UI | \`$(terraform output -raw argocd_ui)\` |"
+          } >> "$GITHUB_STEP_SUMMARY"

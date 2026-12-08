@@ -1,0 +1,35 @@
+# Schema anlegen und Produkte einmalig seeden, bevor die Web-Pods starten
+# (Sync-Wave 1). So seeden nicht mehrere Web-Replicas gleichzeitig.
+# Der Entrypoint des Images führt "seed_data.py --if-empty" aus; vorhandene
+# Daten bleiben erhalten. Als Argo-CD-Hook wird der Job bei jedem Sync neu
+# erstellt.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-seed
+  labels:
+    {{- include "techstyle.labels" . | nindent 4 }}
+    app.kubernetes.io/name: seed
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  backoffLimit: 10
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: seed
+    spec:
+      restartPolicy: OnFailure
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: seed
+          image: {{ include "techstyle.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["echo", "Datenbank bereit"]
+          env:
+            {{- include "techstyle.env" . | nindent 12 }}

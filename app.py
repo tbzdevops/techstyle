@@ -437,6 +437,12 @@ def healthz():
     return jsonify({"status": "ok"})
 
 
+@app.route("/version")
+def version():
+    """Deployed image version; the CD pipeline waits until it matches."""
+    return jsonify({"version": os.environ.get("APP_VERSION", "dev")})
+
+
 @app.route("/api/cart/count")
 def api_cart_count():
     cart = session.get("cart", {})

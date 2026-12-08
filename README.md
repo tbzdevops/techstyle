@@ -1,13 +1,19 @@
 # TechStyle Online Shop
 
+## Tag 20 – Gesamtlösung: Kubernetes mit cloud-init und GitOps mit Argo CD
+
+Dieser Branch führt die bisherigen Lösungen zu einer Gesamtlösung zusammen:
+- **Terraform** erstellt einen Kubernetes-Cluster mit 1 Master und 2 Workern in [`infrastruktur-k8s/`](infrastruktur-k8s).
+- **cloud-init** installiert auf jedem Node MicroK8s und bildet den Cluster beim ersten Boot, ohne SSH oder Ansible ([`cloud-init/`](infrastruktur-k8s/cloud-init)).
+- **Argo CD** deployt TechStyle aus dem Helm-Chart [`charts/techstyle/`](charts/techstyle) über die App-of-Apps in [`argocd/`](argocd), mit Auto-Sync, Prune und Self-Heal.
+- **Master-Pipeline** [`pipeline.yml`](.github/workflows/pipeline.yml) ruft idempotent vier Stufen auf: State-Backend (S3 und DynamoDB), Cluster (Terraform), CI (Tests, Image auf GHCR) und CD (Image-Tag per Commit, Argo CD rollt aus, Prüfung über `/version`).
+- Architektur, Einrichtung, Runbook (Rollback per `git revert`) und Lessons Learned: [FINAL_REPORT.md](FINAL_REPORT.md).
+
 ## Tag 18 – Infrastructure as Code & Kubernetes Cluster mit ArgoCD
 
-Dieser Branch enthält die Musterlösung für Tag 18:
-- **Terraform State Management** mit AWS S3 Backend und DynamoDB Locking in [`infrastruktur-k8s/`](infrastruktur-k8s).
-- **Ansible Dynamic Inventory** mit dem AWS EC2 Plugin und automatisiertes Cluster Setup in [`ansible/`](ansible).
-- **Kubernetes Manifeste** für die TechStyle Applikation (`Deployment`, `Service`) und GitOps via ArgoCD Application in [`k8s/`](k8s).
-- **CI/CD Pipeline** zur Automatisierung unter [`.github/workflows/k8s-cluster.yml`](.github/workflows/k8s-cluster.yml).
-- Vollständige Dokumentation siehe [docs/DAY_18_COMPLETION.md](docs/DAY_18_COMPLETION.md).
+Die Tag-18-Lösung (Ansible und kubeadm) ist im Branch `day_18_solution` dokumentiert,
+siehe [docs/DAY_18_COMPLETION.md](docs/DAY_18_COMPLETION.md). In diesem Branch ersetzt
+die Gesamtlösung oben `ansible/` und `k8s/`.
 
 ## Tag 16 – DORA-Metriken
 
@@ -22,13 +28,9 @@ Abnahmekriterien in [docs/DAY_16_COMPLETION.md](docs/DAY_16_COMPLETION.md).
 
 ## Tag 14 – Deployment auf AWS (ECR + EC2)
 
-Dieser Branch ergänzt die Tag-13-Musterlösung um eine Pipeline, die den Shop bei
-jedem Push auf `main` testet, das Image mit dem Commit-SHA nach AWS ECR pusht und
-mit Docker Compose auf einer EC2-Instanz ausrollt:
-[`.github/workflows/deploy-aws.yml`](.github/workflows/deploy-aws.yml),
-[`docker-compose.prod.yml`](docker-compose.prod.yml) und
-[`DEPLOYMENT.md`](DEPLOYMENT.md). Anleitung, Abnahmetests und Fehlersuche stehen in
-[docs/DAY_14_COMPLETION.md](docs/DAY_14_COMPLETION.md).
+Die Tag-14-Pipeline (`deploy-aws.yml`, `docker-compose.prod.yml`) liegt im Branch
+`day_14_solution`. In diesem Branch ersetzt die GitOps-Lösung oben das Deployment
+per Docker Compose. Anleitung und Abnahmetests: [docs/DAY_14_COMPLETION.md](docs/DAY_14_COMPLETION.md).
 
 ## Tag 13 – Container-Musterlösung
 

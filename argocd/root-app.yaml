@@ -1,0 +1,24 @@
+# Root-Application (App of Apps)
+# Wird beim Bootstrap einmalig von cloud-init auf dem Master angewendet.
+# Danach verwaltet Argo CD alle Applications unter argocd/apps/ selbst:
+# Eine neue Anwendung braucht nur eine neue Datei in diesem Ordner.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: techstyle-root
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/tbzdevops/techstyle.git
+    targetRevision: day_21_solution
+    path: argocd/apps
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

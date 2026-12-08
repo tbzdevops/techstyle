@@ -1,0 +1,89 @@
+name: "4 CD: Ausrollen über Argo CD"
+
+# GitOps: Die Pipeline hat keinen Zugriff auf den Cluster. Sie committet den
+# neuen Image-Tag in charts/techstyle/values.yaml; Argo CD erkennt den Commit
+# und rollt ihn aus. Danach wartet sie, bis /version den neuen Tag meldet.
+# Idempotent: Ist der Tag schon gesetzt, entsteht kein Commit.
+
+on:
+  workflow_call:
+    inputs:
+      image_tag:
+        description: Auszurollender Image-Tag
+        type: string
+        required: true
+      master_ip:
+        description: Öffentliche IP des Masters
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Image-Tag in Git setzen
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.image_tag }}
+      VALUES_FILE: charts/techstyle/values.yaml
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - name: values.yaml aktualisieren und pushen
+        run: |
+          yq -i '.image.tag = strenv(TAG)' "$VALUES_FILE"
+          if git diff --quiet -- "$VALUES_FILE"; then
+            echo "Image-Tag $TAG ist bereits gesetzt, kein Commit nötig."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$VALUES_FILE"
+          git commit -m "chore(gitops): techstyle image $TAG ausrollen"
+          # Falls inzwischen jemand anderes gepusht hat: neu aufsetzen und wiederholen.
+          for attempt in 1 2 3 4 5; do
+            if git push origin "HEAD:${GITHUB_REF_NAME}"; then
+              echo "Image-Tag $TAG committed."
+              exit 0
+            fi
+            git pull --rebase origin "${GITHUB_REF_NAME}"
+            sleep $((attempt * 3))
+          done
+          echo "::error::Push fehlgeschlagen"
+          exit 1
+
+  verify:
+    name: Warten, bis Argo CD ausgerollt hat
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TAG: ${{ inputs.image_tag }}
+      URL: http://${{ inputs.master_ip }}
+    steps:
+      - name: /version und /healthz prüfen
+        run: |
+          # Argo CD pollt Git alle 3 Minuten; beim ersten Aufbau kommen
+          # Postgres und Seed-Job dazu. Deshalb grosszügig warten.
+          for i in $(seq 1 50); do
+            VERSION=$(curl -fsS --max-time 5 "$URL/version" | jq -r .version 2>/dev/null || true)
+            if [ "$VERSION" = "$TAG" ] && curl -fsS --max-time 5 "$URL/healthz" >/dev/null; then
+              echo "TechStyle $TAG läuft: $URL/"
+              {
+                echo "### Deployment"
+                echo "TechStyle \`$TAG\` läuft: $URL/"
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "Aktuell: '${VERSION:-keine Antwort}', erwartet: '$TAG' (Versuch $i/50), warte 30 s"
+            sleep 30
+          done
+          echo "::error::$TAG ist nach 25 Minuten nicht ausgerollt."
+          echo "Häufigste Ursache beim ersten Lauf: Das GHCR-Package ist privat (ImagePullBackOff). Package auf Public stellen."
+          echo "Sonst auf dem Master prüfen: kubectl -n argocd get applications; kubectl -n techstyle get pods"
+          exit 1

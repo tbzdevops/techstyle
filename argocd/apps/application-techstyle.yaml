@@ -1,0 +1,36 @@
+# TechStyle-Anwendung: Helm-Chart charts/techstyle aus diesem Repo.
+# Auto-Sync mit prune und selfHeal: Was nicht in Git steht, gibt es im Cluster
+# nicht, und manuelle Änderungen per kubectl werden zurückgesetzt.
+# Rollback = git revert auf den betreffenden Commit.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: techstyle
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/tbzdevops/techstyle.git
+    targetRevision: day_21_solution
+    path: charts/techstyle
+    helm:
+      releaseName: techstyle
+      valueFiles:
+        - values.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: techstyle
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m

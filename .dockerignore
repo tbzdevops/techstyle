@@ -19,3 +19,6 @@ infrastruktur
 dist
 build
 *.egg-info
+charts
+argocd
+infrastruktur-k8s

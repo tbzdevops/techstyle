@@ -1,0 +1,39 @@
+#cloud-config
+# TechStyle MicroK8s Worker
+# Installiert MicroK8s und tritt dem Cluster als Worker bei.
+# Log: /var/log/techstyle-bootstrap.log
+
+package_update: true
+packages:
+  - curl
+
+write_files:
+  - path: /opt/techstyle/bootstrap-worker.sh
+    permissions: "0755"
+    content: |
+      #!/bin/bash
+      set -euo pipefail
+      exec >>/var/log/techstyle-bootstrap.log 2>&1
+      echo "=== Bootstrap Worker gestartet: $(date -Is)"
+
+      snap install microk8s --classic --channel=${microk8s_channel}
+      usermod -a -G microk8s ubuntu
+      microk8s status --wait-ready
+
+      # Der Master braucht einige Minuten, bis er den Token registriert hat.
+      # Deshalb wiederholen, bis der Join klappt (max. ca. 40 Minuten).
+      for attempt in $(seq 1 160); do
+        if microk8s join ${master_ip}:25000/${join_token} --worker; then
+          touch /var/lib/techstyle-bootstrap-done
+          echo "=== Worker beigetreten (Versuch $attempt): $(date -Is)"
+          exit 0
+        fi
+        echo "Join fehlgeschlagen (Versuch $attempt), neuer Versuch in 15 s"
+        sleep 15
+      done
+
+      echo "=== Worker konnte dem Cluster nicht beitreten"
+      exit 1
+
+runcmd:
+  - [bash, /opt/techstyle/bootstrap-worker.sh]

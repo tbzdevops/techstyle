@@ -1,0 +1,76 @@
+#cloud-config
+# TechStyle MicroK8s Master
+# Installiert MicroK8s, öffnet den Cluster für die Worker, aktiviert die
+# Add-ons und übergibt die Anwendung per Root-Application an Argo CD.
+# Log: /var/log/techstyle-bootstrap.log
+
+package_update: true
+packages:
+  - git
+  - jq
+  - curl
+  - openssl
+
+write_files:
+  - path: /opt/techstyle/root-app.yaml
+    permissions: "0644"
+    content: |
+      ${indent(6, root_app)}
+
+  - path: /opt/techstyle/bootstrap-master.sh
+    permissions: "0755"
+    content: |
+      #!/bin/bash
+      set -euo pipefail
+      exec >>/var/log/techstyle-bootstrap.log 2>&1
+      echo "=== Bootstrap Master gestartet: $(date -Is)"
+
+      K="microk8s kubectl"
+
+      # 1) MicroK8s installieren
+      snap install microk8s --classic --channel=${microk8s_channel}
+      usermod -a -G microk8s ubuntu
+      microk8s status --wait-ready
+
+      # 2) Worker zulassen: vorab von Terraform erzeugter Token
+      microk8s add-node --token ${join_token} --token-ttl ${join_token_ttl}
+
+      # 3) Add-ons: DNS, Ingress (Port 80/443 auf allen Nodes), Storage, Argo CD
+      microk8s enable dns
+      microk8s enable ingress
+      microk8s enable hostpath-storage
+      microk8s enable community
+      microk8s enable argocd
+
+      # Postgres-Daten liegen per hostPath auf diesem Node: Node markieren,
+      # damit die Datenbank immer hier läuft.
+      $K label node "$(hostname)" techstyle.io/db-node=true --overwrite
+
+      # 4) Warten, bis Argo CD bereit ist
+      $K wait --for condition=established crd/applications.argoproj.io --timeout=600s
+      $K -n argocd wait --for=condition=Available deployment --all --timeout=900s
+
+      # 5) Secrets der Anwendung erzeugen. Sie gehören nicht ins Git-Repo und
+      #    werden deshalb einmalig hier im Cluster angelegt.
+      $K create namespace techstyle --dry-run=client -o yaml | $K apply -f -
+      if ! $K -n techstyle get secret techstyle-secrets >/dev/null 2>&1; then
+        $K -n techstyle create secret generic techstyle-secrets \
+          --from-literal=POSTGRES_PASSWORD="$(openssl rand -hex 24)" \
+          --from-literal=SECRET_KEY="$(openssl rand -hex 32)"
+      fi
+
+      # 6) GitOps übernimmt: Root-Application (App of Apps) anwenden
+      $K apply -f /opt/techstyle/root-app.yaml
+
+      # kubeconfig für den Benutzer ubuntu
+      install -d -o ubuntu -g ubuntu -m 0700 /home/ubuntu/.kube
+      microk8s config > /home/ubuntu/.kube/config
+      chown ubuntu:ubuntu /home/ubuntu/.kube/config
+      chmod 0600 /home/ubuntu/.kube/config
+      snap alias microk8s.kubectl kubectl || true
+
+      touch /var/lib/techstyle-bootstrap-done
+      echo "=== Bootstrap Master fertig: $(date -Is)"
+
+runcmd:
+  - [bash, /opt/techstyle/bootstrap-master.sh]

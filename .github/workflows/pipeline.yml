@@ -1,0 +1,71 @@
+name: "0 Master-Pipeline: Infrastruktur, CI, CD"
+
+# Ruft die Sub-Pipelines der Reihe nach auf:
+#   1 infra-state.yml    S3-Bucket und DynamoDB-Tabelle für den Terraform State
+#   2 infra-cluster.yml  Kubernetes-Cluster mit Terraform und cloud-init
+#   3 ci-image.yml       Tests, Image bauen und auf GHCR publizieren
+#   4 cd-gitops.yml      Image-Tag in Git setzen, Argo CD rollt aus, Prüfung
+#
+# Jede Stufe ist idempotent: Die Pipeline lässt sich beliebig oft starten.
+# Was schon existiert oder schon ausgerollt ist, bleibt unverändert.
+
+on:
+  push:
+    branches: [day_21_solution]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "specs/**"
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "deploy = alles aufbauen und ausrollen, destroy = Cluster abbauen (State-Backend bleibt)"
+        type: choice
+        options: [deploy, destroy]
+        default: deploy
+
+permissions:
+  contents: read
+
+# Nie zwei Läufe gleichzeitig: Terraform und der GitOps-Commit sollen sich
+# nicht in die Quere kommen. Ein neuer Lauf wartet auf den laufenden.
+concurrency:
+  group: master-pipeline-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  state:
+    name: 1 State-Backend
+    uses: ./.github/workflows/infra-state.yml
+    secrets: inherit
+
+  cluster:
+    name: 2 Cluster
+    needs: state
+    uses: ./.github/workflows/infra-cluster.yml
+    with:
+      action: ${{ inputs.action == 'destroy' && 'destroy' || 'apply' }}
+      bucket: ${{ needs.state.outputs.bucket }}
+    secrets: inherit
+
+  ci:
+    name: 3 CI
+    needs: cluster
+    if: inputs.action != 'destroy'
+    uses: ./.github/workflows/ci-image.yml
+    permissions:
+      contents: read
+      packages: write
+    secrets: inherit
+
+  cd:
+    name: 4 CD
+    needs: [cluster, ci]
+    if: inputs.action != 'destroy'
+    uses: ./.github/workflows/cd-gitops.yml
+    permissions:
+      contents: write
+    with:
+      image_tag: ${{ needs.ci.outputs.image_tag }}
+      master_ip: ${{ needs.cluster.outputs.master_ip }}
+    secrets: inherit

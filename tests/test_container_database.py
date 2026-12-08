@@ -72,3 +72,9 @@ def test_health_checks_actual_database(client, monkeypatch):
     response = client.get("/healthz")
     assert response.status_code == 503
     assert response.get_json() == {"status": "unavailable"}
+
+
+def test_version_reports_deployed_image(client, monkeypatch):
+    assert client.get("/version").get_json() == {"version": "dev"}
+    monkeypatch.setenv("APP_VERSION", "sha-abc1234")
+    assert client.get("/version").get_json() == {"version": "sha-abc1234"}

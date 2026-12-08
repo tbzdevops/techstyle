@@ -2,8 +2,9 @@ name: DORA-Metriken
 
 # Misst jede Woche die fünf DORA-Metriken der letzten DORA_TAGE Tage und
 # schreibt den Bericht in die Zusammenfassung des Laufs. Was als Deployment
-# zählt, legt die Repository-Variable DORA_WORKFLOW fest (Standard:
-# deploy-aws.yml). Ohne laufendes AWS-Deployment setzt ihr sie auf ci.yml.
+# zählt, legen die Repository-Variablen DORA_WORKFLOW und DORA_BRANCH fest.
+# Standard: pipeline.yml (Master-Pipeline) auf day_21_solution. Mit GitOps ist ein Deployment
+# der Commit des neuen Image-Tags, den Argo CD danach ausrollt.
 on:
   schedule:
     - cron: "0 6 * * 1"          # jeden Montag 06:00 UTC
@@ -25,7 +26,8 @@ jobs:
     timeout-minutes: 10
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      DORA_WORKFLOW: ${{ vars.DORA_WORKFLOW || 'deploy-aws.yml' }}
+      DORA_WORKFLOW: ${{ vars.DORA_WORKFLOW || 'pipeline.yml' }}
+      DORA_BRANCH: ${{ vars.DORA_BRANCH || 'day_21_solution' }}
       DORA_TAGE: ${{ inputs.tage || '28' }}
     steps:
       - uses: actions/checkout@v4
