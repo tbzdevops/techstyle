@@ -40,6 +40,17 @@ jobs:
           echo "account=$ACCOUNT" >> "$GITHUB_OUTPUT"
           echo "Angemeldet als: $(aws sts get-caller-identity --query Arn --output text)"
 
+          # sts funktioniert auch mit gesperrten Credentials. Erst ein echter
+          # Aufruf zeigt, ob die Learner-Lab-Session noch aktiv ist.
+          if ! OUT=$(aws s3api list-buckets --max-items 1 2>&1); then
+            if echo "$OUT" | grep -q "voc-cancel-cred"; then
+              echo "::error::Die Learner-Lab-Session ist beendet (Richtlinie voc-cancel-cred). Lab starten und die drei AWS-Secrets mit den neuen Werten aus 'AWS Details' aktualisieren."
+            else
+              echo "::error::Kein Zugriff auf S3: $OUT"
+            fi
+            exit 1
+          fi
+
       - name: S3-Bucket für den State
         id: bucket
         env:
@@ -68,6 +79,10 @@ jobs:
             for attempt in $(seq 1 10); do
               if OUT=$("${CREATE[@]}" 2>&1) || echo "$OUT" | grep -q BucketAlreadyOwnedByYou; then
                 break
+              fi
+              if echo "$OUT" | grep -q AccessDenied; then
+                echo "::error::Keine Berechtigung, den Bucket anzulegen: $OUT"
+                exit 1
               fi
               if echo "$OUT" | grep -q BucketAlreadyExists; then
                 echo "::error::Der Name $BUCKET gehört einem anderen AWS-Konto. Variable TF_STATE_BUCKET mit einem anderen Namen setzen."
