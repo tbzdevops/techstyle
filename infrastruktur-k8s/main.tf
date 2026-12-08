@@ -174,6 +174,8 @@ resource "aws_instance" "master" {
     join_token       = random_password.join_token.result
     join_token_ttl   = var.join_token_ttl
     root_app         = local.root_app
+    ghcr_username    = var.ghcr_username
+    ghcr_pull_token  = var.ghcr_pull_token
   })
 
   # cloud-init läuft nur beim ersten Boot. Spätere Änderungen am Template

@@ -59,6 +59,15 @@ write_files:
           --from-literal=SECRET_KEY="$(openssl rand -hex 32)"
       fi
 
+%{ if ghcr_pull_token != "" ~}
+      # Pull-Secret für das private GHCR-Package (idempotent per apply)
+      $K -n techstyle create secret docker-registry ghcr-pull \
+        --docker-server=ghcr.io \
+        --docker-username='${ghcr_username}' \
+        --docker-password='${ghcr_pull_token}' \
+        --dry-run=client -o yaml | $K apply -f -
+
+%{ endif ~}
       # 6) GitOps übernimmt: Root-Application (App of Apps) anwenden
       $K apply -f /opt/techstyle/root-app.yaml
 

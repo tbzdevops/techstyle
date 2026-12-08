@@ -1,14 +1,17 @@
 # TechStyle Helm Values
-# image.tag wird von der CI-Pipeline (.github/workflows/gitops-image.yml)
+# image.tag wird von der CD-Stufe (.github/workflows/cd-gitops.yml)
 # nach jedem erfolgreichen Build per Commit gesetzt. Argo CD rollt ihn aus.
 
 image:
   repository: ghcr.io/tbzdevops/techstyle
   tag: "sha-eedf092"
   pullPolicy: IfNotPresent
-# Nur nötig, wenn das GHCR-Package privat ist (siehe FINAL_REPORT.md).
-imagePullSecrets: []
-#  - name: ghcr-pull
+
+# Zugangsdaten für das private GHCR-Package. Das Secret ghcr-pull legt
+# cloud-init aus dem GitHub-Secret GHCR_PULL_TOKEN an (siehe FINAL_REPORT.md).
+# Fehlt es (öffentliches Package), zieht Kubernetes das Image ohne Anmeldung.
+imagePullSecrets:
+  - name: ghcr-pull
 
 # Secret mit POSTGRES_PASSWORD und SECRET_KEY. Es wird beim Bootstrap von
 # cloud-init im Cluster erzeugt und liegt bewusst nicht in Git.

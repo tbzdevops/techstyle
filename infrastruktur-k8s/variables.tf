@@ -64,6 +64,19 @@ variable "ssh_public_key" {
   default     = ""
 }
 
+variable "ghcr_username" {
+  description = "GitHub-Benutzer, dem der GHCR-Token gehört"
+  type        = string
+  default     = ""
+}
+
+variable "ghcr_pull_token" {
+  description = "Classic PAT mit read:packages für das private GHCR-Package (leer = öffentliches Package)"
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
 variable "admin_cidr" {
   description = "Netz, aus dem SSH und die Kubernetes-API erreichbar sind"
   type        = string

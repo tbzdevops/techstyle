@@ -102,6 +102,8 @@ Die Tag-18-Lösung mit Ansible und kubeadm (`ansible/`, `k8s/`) ist durch diese 
 | Variable | `SSH_PUBLIC_KEY` | empfohlen: öffentlicher SSH-Schlüssel für den Zugriff auf die Nodes |
 | Variable | `AWS_REGION` | optional, Standard `us-east-1` |
 | Variable | `TF_STATE_BUCKET` | optional, eigener Bucket-Name statt `techstyle-tfstate-<Account-ID>` |
+| Secret | `GHCR_PULL_TOKEN` | nötig, wenn das GHCR-Package privat ist: Classic PAT mit `read:packages` |
+| Variable | `GHCR_USERNAME` | optional, Besitzer des Tokens (Standard: wer die Pipeline startet) |
 
 Die Pipeline committet den Image-Tag selbst auf `day_21_solution`. Ein Branch-Schutz, der direkte Pushes verbietet, würde die CD-Stufe blockieren.
 
@@ -109,17 +111,20 @@ Die Pipeline committet den Image-Tag selbst auf `day_21_solution`. Ein Branch-Sc
 
 Pushen genügt, oder *Actions → 0 Master-Pipeline → Run workflow → deploy*.
 
-**Beim allerersten Lauf** ist das Image auf GHCR noch privat, und der Cluster kann es nicht ziehen. Sobald die Stufe **3 CI** grün ist, unter *GitHub → Packages → techstyle → Package settings* die Sichtbarkeit auf **Public** stellen. Die Stufe **4 CD** wartet 25 Minuten und wird danach grün. Ist sie schon abgelaufen, die Master-Pipeline einfach nochmals starten.
+**Privates Image auf GHCR:** Das Chart verwendet das Pull-Secret `ghcr-pull`. cloud-init legt es beim Aufbau des Clusters an, wenn das GitHub-Secret `GHCR_PULL_TOKEN` gesetzt ist:
 
-Soll das Package privat bleiben, ein Pull-Secret anlegen und im Chart eintragen:
+1. GitHub → *Settings → Developer settings → Personal access tokens → Tokens (classic)* → Token mit nur **`read:packages`** erstellen. Der Account muss das Package lesen dürfen.
+2. Im Repo das Secret `GHCR_PULL_TOKEN` mit diesem Token anlegen. Gehört der Token nicht dem Account, der die Pipeline startet, zusätzlich die Variable `GHCR_USERNAME` setzen.
+
+cloud-init läuft nur beim ersten Boot. Für einen **bereits laufenden** Cluster das Secret einmalig von Hand anlegen (oder die Master-Pipeline mit `destroy` und danach `deploy` starten):
 
 ```bash
 kubectl -n techstyle create secret docker-registry ghcr-pull \
-  --docker-server=ghcr.io --docker-username=<user> --docker-password=<PAT mit read:packages>
-# in charts/techstyle/values.yaml:
-# imagePullSecrets:
-#   - name: ghcr-pull
+  --docker-server=ghcr.io --docker-username=<github-user> --docker-password=<token>
+kubectl -n techstyle delete pod -l app.kubernetes.io/name=seed   # Pull sofort neu versuchen
 ```
+
+Ist das Package öffentlich, braucht es keinen Token. Kubernetes zieht das Image dann ohne Anmeldung, der Verweis auf das fehlende Secret erzeugt nur eine Warnung.
 
 > **Wichtig:** Nach jedem Lauf liegt ein Bot-Commit auf `day_21_solution`. Vor dem nächsten eigenen Commit `git pull` ausführen.
 
@@ -200,7 +205,7 @@ Empfehlung: **ein Cluster pro Umgebung**, weil Test-Experimente (Last, Add-on-Up
 - **Ein Master:** Fällt er aus, ist die Control Plane weg. Für Hochverfügbarkeit braucht MicroK8s 3 Control-Plane-Nodes.
 - **Datenbank im Cluster mit hostPath:** Postgres ist an den Master gebunden und hat kein Backup. In der Produktion besser Amazon RDS oder ein Operator mit Backups.
 - **Kein TLS:** Die App läuft über HTTP. Nächster Schritt: cert-manager mit Let's Encrypt und eigener Domain.
-- **Secrets:** Werden beim Bootstrap im Cluster erzeugt und sind nicht versioniert. Für GitOps-Secrets eignen sich Sealed Secrets oder der External Secrets Operator.
+- **Secrets:** Werden beim Bootstrap im Cluster erzeugt und sind nicht versioniert. Der GHCR-Token steht zudem im `user_data` des Masters und ist für alle mit EC2-Leserechten sichtbar. Für GitOps-Secrets eignen sich Sealed Secrets oder der External Secrets Operator.
 - **Join-Token im user_data:** Lesbar für alle mit EC2-Rechten und nach Ablauf (2 h) wertlos. Ein Worker, der später ersetzt wird, braucht einen neuen Token (`terraform apply -replace=random_password.join_token` und Master neu aufsetzen, oder Token manuell mit `microk8s add-node` erzeugen).
 - **cloud-init läuft nur beim ersten Boot.** Terraform ignoriert spätere Änderungen an `user_data`, damit ein Commit den Cluster nicht neu aufsetzt.
 
