@@ -38,6 +38,7 @@ jobs:
             exit 1
           }
           echo "account=$ACCOUNT" >> "$GITHUB_OUTPUT"
+          echo "Angemeldet als: $(aws sts get-caller-identity --query Arn --output text)"
 
       - name: S3-Bucket für den State
         id: bucket
@@ -46,20 +47,37 @@ jobs:
         run: |
           echo "bucket=$BUCKET" >> "$GITHUB_OUTPUT"
 
-          if OUT=$(aws s3api head-bucket --bucket "$BUCKET" 2>&1); then
-            echo "Bucket $BUCKET existiert bereits."
-          elif echo "$OUT" | grep -qE "404|Not Found"; then
+          # Existenz über die eigene Bucket-Liste prüfen, nicht über head-bucket:
+          # head-bucket liefert bei jedem Problem nur ein nacktes "403".
+          own_bucket() {
+            aws s3api list-buckets --query "Buckets[?Name=='$BUCKET'].Name" --output text | grep -qx "$BUCKET"
+          }
+
+          if own_bucket; then
+            echo "Bucket $BUCKET existiert bereits in diesem Konto."
+          else
             echo "Erstelle Bucket $BUCKET"
             if [ "$AWS_REGION" = "us-east-1" ]; then
-              aws s3api create-bucket --bucket "$BUCKET"
+              CREATE=(aws s3api create-bucket --bucket "$BUCKET")
             else
-              aws s3api create-bucket --bucket "$BUCKET" \
-                --create-bucket-configuration LocationConstraint="$AWS_REGION"
+              CREATE=(aws s3api create-bucket --bucket "$BUCKET"
+                --create-bucket-configuration LocationConstraint="$AWS_REGION")
             fi
-            aws s3api wait bucket-exists --bucket "$BUCKET"
-          else
-            echo "::error::Kein Zugriff auf Bucket $BUCKET (gehört evtl. einem anderen Konto): $OUT"
-            exit 1
+            # Ein eben gelöschter Bucket-Name ist einige Minuten blockiert
+            # (OperationAborted). Deshalb mehrmals versuchen.
+            for attempt in $(seq 1 10); do
+              if OUT=$("${CREATE[@]}" 2>&1) || echo "$OUT" | grep -q BucketAlreadyOwnedByYou; then
+                break
+              fi
+              if echo "$OUT" | grep -q BucketAlreadyExists; then
+                echo "::error::Der Name $BUCKET gehört einem anderen AWS-Konto. Variable TF_STATE_BUCKET mit einem anderen Namen setzen."
+                exit 1
+              fi
+              echo "Erstellen fehlgeschlagen (Versuch $attempt/10): $OUT"
+              [ "$attempt" -eq 10 ] && { echo "::error::Bucket $BUCKET konnte nicht erstellt werden: $OUT"; exit 1; }
+              sleep 30
+            done
+            until own_bucket; do sleep 3; done
           fi
 
           # Diese Einstellungen sind idempotent und werden bei jedem Lauf gesetzt.
