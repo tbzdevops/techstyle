@@ -4,9 +4,8 @@
 
 image:
   repository: ghcr.io/tbzdevops/techstyle
-  tag: "day21"
+  tag: "sha-eedf092"
   pullPolicy: IfNotPresent
-
 # Nur nötig, wenn das GHCR-Package privat ist (siehe FINAL_REPORT.md).
 imagePullSecrets: []
 #  - name: ghcr-pull
@@ -14,7 +13,6 @@ imagePullSecrets: []
 # Secret mit POSTGRES_PASSWORD und SECRET_KEY. Es wird beim Bootstrap von
 # cloud-init im Cluster erzeugt und liegt bewusst nicht in Git.
 existingSecret: techstyle-secrets
-
 web:
   replicas: 2
   port: 5001
@@ -25,18 +23,15 @@ web:
     limits:
       cpu: 500m
       memory: 384Mi
-
 service:
   type: ClusterIP
   port: 80
-
 ingress:
   enabled: true
   className: public
   # Leer = Ingress gilt für jeden Hostnamen, die App ist damit über
   # http://<beliebige-Node-IP>/ erreichbar. Optional z. B. techstyle.<IP>.nip.io
   host: ""
-
 postgres:
   image: postgres:17-alpine
   database: techstyle
