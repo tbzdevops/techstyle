@@ -15,7 +15,7 @@ imagePullSecrets:
 # cloud-init im Cluster erzeugt und liegt bewusst nicht in Git.
 existingSecret: techstyle-secrets
 web:
-  replicas: 2
+  replicas: 4
   port: 5001
   resources:
     requests:
