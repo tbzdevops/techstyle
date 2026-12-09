@@ -4,7 +4,7 @@
 
 image:
   repository: ghcr.io/tbzdevops/techstyle
-  tag: "sha-05e888a"
+  tag: "sha-6ce0894"
   pullPolicy: IfNotPresent
 # Zugangsdaten für das private GHCR-Package. Das Secret ghcr-pull legt
 # cloud-init aus dem GitHub-Secret GHCR_PULL_TOKEN an (siehe FINAL_REPORT.md).
