@@ -7,7 +7,7 @@ name: "0 Master-Pipeline: Infrastruktur, CI, CD"
 #   4 cd-gitops.yml      Image-Tag in Git setzen, Argo CD rollt aus, Prüfung
 #
 # Jede Stufe ist idempotent: Die Pipeline lässt sich beliebig oft starten.
-# Was schon existiert oder schon ausgerollt ist, bleibt unverändert..
+# Was schon existiert oder schon ausgerollt ist, bleibt unverändert...
 
 on:
   push:
