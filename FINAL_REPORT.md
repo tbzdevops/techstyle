@@ -112,17 +112,14 @@ Die Pipeline committet den Image-Tag selbst auf `day_21_solution`. Ein Branch-Sc
 
 ### 2. Pipeline starten
 
-Jeder Push auf `day_21_solution` startet die Master-Pipeline mit `deploy` (ausser bei reinen Doku-Änderungen). Ohne eigene Änderung genügt ein leerer Commit:
+Ein Push auf `day_21_solution` startet die Master-Pipeline mit `deploy`, **wenn er mindestens eine Datei ausserhalb der Doku ändert**. `paths-ignore` in `pipeline.yml` schliesst `**.md`, `docs/**` und `specs/**` aus. GitHub prüft dafür die geänderten Dateien. Ein **leerer Commit** (`git commit --allow-empty`) ändert keine Datei und startet die Pipeline deshalb **nicht**, ebenso wenig ein Push, der nur `.md`-Dateien enthält.
+
+Manuell, ohne Code-Änderung und auch mit `destroy`, geht es über die GitHub CLI. Den Button *Run workflow* zeigt GitHub nur für Workflows, die auch auf dem Default-Branch (`main`) liegen. Deshalb fehlt er hier.
 
 ```powershell
-git pull
-git commit --allow-empty -m "chore: Master-Pipeline ausführen"
-git push
-```
+winget install GitHub.cli      # einmalig, danach Terminal neu öffnen
+gh auth login                  # einmalig
 
-Den Button *Run workflow* zeigt GitHub nur für Workflows, die auch auf dem Default-Branch (`main`) liegen. Deshalb fehlt er hier. Manuell, auch mit `destroy`, geht es über die GitHub CLI:
-
-```powershell
 gh workflow run pipeline.yml --ref day_21_solution -f action=deploy  -R tbzdevops/techstyle
 gh workflow run pipeline.yml --ref day_21_solution -f action=destroy -R tbzdevops/techstyle
 gh run watch -R tbzdevops/techstyle
@@ -264,6 +261,23 @@ aws_vpc → aws_subnet, aws_internet_gateway → aws_route_table → aws_securit
 random_password.join_token ──┐
 aws_key_pair (optional) ─────┼──► aws_instance.master ──► private_ip ──► aws_instance.worker[0..1]
 ```
+
+> **Implizite Abhängigkeit: Worker erst nach dem Master.** Die Worker-Instanzen werden erst erstellt, **wenn die Master-Instanz fertig erstellt ist**, weil ihr `user_data` die IP-Adresse des Masters braucht:
+>
+> ```hcl
+> resource "aws_instance" "worker" {
+>   user_data = templatefile("${path.module}/cloud-init/worker.yaml.tftpl", {
+>     master_ip = aws_instance.master.private_ip   # ← Verweis auf den Master
+>     ...
+>   })
+> }
+> ```
+>
+> Der Ausdruck `aws_instance.master.private_ip` genügt Terraform, um die Reihenfolge festzulegen. Man spricht von einer **impliziten Abhängigkeit**, weil sie aus dem Verweis entsteht und nicht aus einem ausdrücklichen `depends_on`. Terraform wartet, bis AWS die Master-Instanz bestätigt und ihre private IP zurückgegeben hat. Erst dann setzt es die IP ins Worker-Template ein und startet die Erstellung der Worker. Die beiden Worker hängen nicht voneinander ab und entstehen deshalb gleichzeitig.
+>
+> «Fertig» heisst hier: **in AWS erstellt**, nicht: Kubernetes läuft. Wenn die Worker booten, installiert der Master meist noch MicroK8s. Diese zweite, zeitliche Abhängigkeit kann Terraform nicht abbilden. Sie wird in cloud-init mit der Join-Schleife gelöst (siehe unten).
+>
+> Beim Abbauen (`destroy`) dreht Terraform die Reihenfolge um: erst die Worker, dann der Master.
 
 **Wie kennen die Worker die Master-IP, wenn sie erst bei `apply` entsteht?** Im Worker-`user_data` steht `master_ip = aws_instance.master.private_ip`. Im `plan` ist der Wert noch `(known after apply)`. Bei `apply` erstellt Terraform zuerst den Master. AWS vergibt die private IP schon beim Erstellen, nicht erst nach dem Boot. Erst danach rendert Terraform die Worker-Vorlage mit der echten IP und erstellt die Worker. Im Log der Stufe 2 steht deshalb `aws_instance.master: Creation complete` vor `aws_instance.worker[0]: Creating...`.
 
